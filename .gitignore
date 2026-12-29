@@ -1,0 +1,25 @@
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+
+# PyInstaller & release outputs
+build/
+dist/
+release/
+*.spec
+
+# Local runtime config & debug screenshots (may contain private info)
+config.json
+debug/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
