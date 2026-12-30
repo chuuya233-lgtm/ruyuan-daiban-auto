@@ -4,7 +4,7 @@ import json
 import sys
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Dict
+from typing import Dict, List
 
 IS_FROZEN = bool(getattr(sys, "frozen", False))
 
@@ -24,6 +24,12 @@ SPEED_PRESETS = {
     "稳妥": (1.15, 1.60),
 }
 
+MODE_NAMES = {
+    "daiban": "待办公务",
+    "tufa": "突发情况",
+    "chuanwen": "他的传闻",
+}
+
 
 def resolve_templates_dir() -> Path:
     """Prefer external templates/ next to the exe if present, otherwise use bundled templates."""
@@ -36,7 +42,11 @@ def resolve_templates_dir() -> Path:
 class BotConfig:
     adb_path: str = ""  # 留空时自动检测 MuMu 12 / 系统 ADB
     device_serial: str = "127.0.0.1:16384"
-    target_count: int = 10  # 0 表示不限次数，直到羽毛耗尽或手动停止
+    enable_daiban: bool = True
+    enable_tufa: bool = True
+    enable_chuanwen: bool = True
+    auto_refill: bool = False  # 自动吃鸢食补充气力值（三重防误花白金币保护）
+    target_count: int = 10  # 每项刷取次数；0 表示不限，直到气力/鸢食耗尽或手动停止
     speed_preset: str = "标准"
     action_delay_min: float = 0.80
     action_delay_max: float = 1.15
@@ -57,8 +67,33 @@ class BotConfig:
             "btn_saodang": 0.78,
             "btn_qianwang": 0.74,
             "title_daiban": 0.90,
+            "title_tufa": 0.90,
+            "btn_qianwang_diaocha": 0.78,
+            "btn_kuaisu_diaocha": 0.78,
+            "btn_queding": 0.78,
+            "title_chuanwen": 0.82,
+            "btn_diaocha_seal": 0.75,
+            "title_refill": 0.80,
+            "tab_use_item_active": 0.85,
+            "btn_refill_confirm": 0.78,
+            "btn_refill_plus10": 0.78,
+            "btn_modal_close": 0.64,
+            "hub_tufa": 0.82,
+            "hub_chuanwen": 0.82,
+            "hub_daiban": 0.85,
+            "btn_back": 0.78,
         }
     )
+
+    def enabled_modes(self) -> List[str]:
+        modes: List[str] = []
+        if self.enable_daiban:
+            modes.append("daiban")
+        if self.enable_tufa:
+            modes.append("tufa")
+        if self.enable_chuanwen:
+            modes.append("chuanwen")
+        return modes
 
     def apply_speed_preset(self, preset: str) -> None:
         if preset in SPEED_PRESETS:

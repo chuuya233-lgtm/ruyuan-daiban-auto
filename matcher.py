@@ -15,22 +15,42 @@ BASE_H = 1920
 
 # Generous ROI boxes in logical 1080x1920 space: (x1, y1, x2, y2)
 DEFAULT_ROIS: Dict[str, Tuple[int, int, int, int]] = {
+    # Common & Daiban
     "reward_title": (200, 360, 880, 680),
     "btn_xuanze": (580, 580, 1040, 1520),
     "btn_tijiao": (580, 740, 1040, 1560),
     "btn_saodang": (60, 1580, 600, 1910),
     "title_daiban": (260, 90, 820, 360),
     "btn_qianwang": (80, 880, 1000, 1910),
+    # Tufa (突发情况)
+    "title_tufa": (260, 90, 820, 360),
+    "btn_qianwang_diaocha": (220, 880, 860, 1840),
+    "btn_kuaisu_diaocha": (500, 1040, 1020, 1280),
+    "btn_queding": (240, 1180, 840, 1450),
+    # Chuanwen (他的传闻)
+    "title_chuanwen": (260, 80, 820, 340),
+    "btn_diaocha_seal": (700, 1520, 1060, 1850),
+    # Refill dialog (气力值回复 / 吃鸢食)
+    "title_refill": (280, 480, 800, 660),
+    "tab_use_item_active": (120, 730, 545, 860),
+    "btn_refill_confirm": (280, 1250, 800, 1460),
+    "btn_refill_plus10": (640, 1150, 890, 1320),
+    "btn_modal_close": (920, 260, 1075, 580),
+    # Hub (鸢报总界面) & Navigation
+    "hub_tufa": (70, 880, 270, 1360),
+    "hub_chuanwen": (520, 1140, 720, 1600),
+    "hub_daiban": (730, 600, 1010, 1080),
+    "btn_back": (20, 30, 180, 180),
 }
 
-REQUIRED_TEMPLATES = (
-    "reward_title",
-    "btn_xuanze",
-    "btn_tijiao",
-    "btn_saodang",
-    "btn_qianwang",
-    "title_daiban",
-)
+REQUIRED_TEMPLATES = tuple(DEFAULT_ROIS.keys())
+
+# Quick-investigate green checkmark boxes & tap points in logical 1080x1920 space
+QUICK_CHECK_BOXES: Dict[str, Tuple[int, int, int, int, int, int]] = {
+    # (x1, y1, x2, y2, tap_x, tap_y)
+    "tufa": (440, 1830, 520, 1900, 484, 1867),
+    "chuanwen": (810, 1815, 890, 1885, 852, 1846),
+}
 
 
 @dataclass
@@ -151,9 +171,63 @@ class TemplateMatcher:
                 )
         return matches
 
+    @staticmethod
+    def is_quick_checked(norm_img: np.ndarray, mode: str) -> Tuple[bool, Tuple[int, int]]:
+        x1, y1, x2, y2, tap_x, tap_y = QUICK_CHECK_BOXES[mode]
+        roi = norm_img[y1:y2, x1:x2]
+        hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
+        green = cv2.inRange(hsv, np.array([35, 100, 100]), np.array([85, 255, 255]))
+        green_px = int((green > 0).sum())
+        return green_px >= 120, (tap_x, tap_y)
+
+    def check_refill_item_safe(
+        self,
+        norm_img: np.ndarray,
+        tab_threshold: float = 0.85,
+    ) -> Tuple[bool, str]:
+        """Triple safety lock ensuring we ONLY consume 鸢食 (item) and NEVER 白金币."""
+        # Lock 1: Left tab '用道具回复' must match its active template
+        m_tab = self.find_best(norm_img, "tab_use_item_active", tab_threshold)
+        if m_tab is None:
+            return False, "当前未选中【用道具回复】页签"
+
+        # Lock 2: Matched left tab must be highlighted warm orange (>= 65% pixels)
+        tab_patch = norm_img[m_tab.y : m_tab.y + m_tab.h, m_tab.x : m_tab.x + m_tab.w]
+        thsv = cv2.cvtColor(tab_patch, cv2.COLOR_BGR2HSV)
+        orange_ratio = float(
+            ((thsv[:, :, 0] >= 8) & (thsv[:, :, 0] <= 28) & (thsv[:, :, 1] > 90)).mean()
+        )
+        if orange_ratio < 0.65:
+            return False, f"【用道具回复】页签非高亮选中态（orange={orange_ratio:.2f}）"
+
+        # Lock 3: First item card slot must contain a colored 鸢食 icon (not blank)
+        slot = norm_img[870:1080, 125:315]
+        shsv = cv2.cvtColor(slot, cv2.COLOR_BGR2HSV)
+        sat_px = int((shsv[:, :, 1] > 55).sum())
+        if sat_px < 2500:
+            return False, f"鸢食道具栏为空（sat_px={sat_px}）"
+
+        return True, "OK"
+
+    @staticmethod
+    def extract_refill_count_patch(norm_img: np.ndarray) -> np.ndarray:
+        """Left feather counter region in 气力值回复 dialog for before/after change check."""
+        return norm_img[640:745, 280:470].copy()
+
     def probe_scores(self, norm_img: np.ndarray) -> Dict[str, float]:
+        keys = (
+            "title_refill",
+            "reward_title",
+            "btn_qianwang",
+            "btn_qianwang_diaocha",
+            "btn_kuaisu_diaocha",
+            "btn_queding",
+            "btn_diaocha_seal",
+            "hub_tufa",
+            "hub_chuanwen",
+        )
         out: Dict[str, float] = {}
-        for name in REQUIRED_TEMPLATES:
+        for name in keys:
             res, *_ = self._match_map(norm_img, name, use_roi=True)
             out[name] = round(float(res.max()), 3)
         return out

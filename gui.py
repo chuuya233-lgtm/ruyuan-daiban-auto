@@ -9,9 +9,9 @@ from datetime import datetime
 from tkinter import filedialog, messagebox, scrolledtext, ttk
 from typing import Optional
 
-from adb_client import AdbClient, AdbError, save_image
+from adb_client import AdbClient, save_image
 from bot import RunStats, RuyuanBot
-from config import BotConfig, DEBUG_DIR, SPEED_PRESETS
+from config import BotConfig, DEBUG_DIR
 from matcher import TemplateMatcher
 
 # High-DPI sharpness on Windows
@@ -36,9 +36,9 @@ class AppWindow:
         self.bot: Optional[RuyuanBot] = None
         self.ui_queue: "queue.Queue[tuple]" = queue.Queue()
 
-        self.root.title("如鸢 · 待办公务自动小工具")
-        self.root.geometry("510x695")
-        self.root.minsize(470, 610)
+        self.root.title("如鸢 · 鸢报自动小工具 v2.0")
+        self.root.geometry("535x750")
+        self.root.minsize(495, 660)
         self.root.configure(bg="#F5F6FA")
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
 
@@ -46,10 +46,8 @@ class AppWindow:
         self._build_ui()
         self._apply_topmost()
 
-        # Drain worker events safely on main thread
         self.root.after(80, self._poll_queue)
         self.root.after(400, self._update_timer_tick)
-        # Auto-check ADB once on startup
         self.root.after(200, self._check_adb_async)
 
     def _setup_style(self) -> None:
@@ -59,12 +57,18 @@ class AppWindow:
         except Exception:
             pass
         style.configure("Card.TLabelframe", background="#FFFFFF", padding=10)
-        style.configure("Card.TLabelframe.Label", background="#F5F6FA", font=("Microsoft YaHei UI", 9, "bold"), foreground="#2C3E50")
+        style.configure(
+            "Card.TLabelframe.Label",
+            background="#F5F6FA",
+            font=("Microsoft YaHei UI", 9, "bold"),
+            foreground="#2C3E50",
+        )
         style.configure("TLabel", background="#FFFFFF", font=("Microsoft YaHei UI", 9))
         style.configure("Muted.TLabel", background="#FFFFFF", foreground="#667085", font=("Microsoft YaHei UI", 8))
         style.configure("StatNum.TLabel", background="#F8F9FC", foreground="#1D4ED8", font=("Microsoft YaHei UI", 13, "bold"))
         style.configure("StatCap.TLabel", background="#F8F9FC", foreground="#667085", font=("Microsoft YaHei UI", 8))
         style.configure("TCheckbutton", background="#FFFFFF", font=("Microsoft YaHei UI", 9))
+        style.configure("Refill.TCheckbutton", background="#FFF7ED", foreground="#9A3412", font=("Microsoft YaHei UI", 9, "bold"))
         style.configure("TButton", font=("Microsoft YaHei UI", 9))
 
     def _build_ui(self) -> None:
@@ -72,7 +76,7 @@ class AppWindow:
         container.pack(fill="both", expand=True, padx=12, pady=10)
 
         # 1. ADB Connection
-        frm_adb = ttk.LabelFrame(container, text="1. MuMu 模拟器连接（后台运行不抢鼠标）", style="Card.TLabelframe")
+        frm_adb = ttk.LabelFrame(container, text="1. 模拟器连接（后台运行不抢鼠标）", style="Card.TLabelframe")
         frm_adb.pack(fill="x", pady=(0, 8))
 
         row1 = tk.Frame(frm_adb, bg="#FFFFFF")
@@ -96,22 +100,35 @@ class AppWindow:
         self.btn_browse_adb.pack(side="left")
 
         # 2. Settings
-        frm_cfg = ttk.LabelFrame(container, text="2. 刷取设置", style="Card.TLabelframe")
+        frm_cfg = ttk.LabelFrame(container, text="2. 鸢报栏目与策略设置", style="Card.TLabelframe")
         frm_cfg.pack(fill="x", pady=(0, 8))
+
+        row_modes = tk.Frame(frm_cfg, bg="#FFFFFF")
+        row_modes.pack(fill="x", pady=(0, 6))
+        ttk.Label(row_modes, text="刷取栏目：").pack(side="left")
+        self.var_daiban = tk.BooleanVar(value=self.cfg.enable_daiban)
+        self.var_tufa = tk.BooleanVar(value=self.cfg.enable_tufa)
+        self.var_chuanwen = tk.BooleanVar(value=self.cfg.enable_chuanwen)
+        self.chk_daiban = ttk.Checkbutton(row_modes, text="待办公务", variable=self.var_daiban)
+        self.chk_tufa = ttk.Checkbutton(row_modes, text="突发情况", variable=self.var_tufa)
+        self.chk_chuanwen = ttk.Checkbutton(row_modes, text="他的传闻", variable=self.var_chuanwen)
+        self.chk_daiban.pack(side="left", padx=(4, 10))
+        self.chk_tufa.pack(side="left", padx=(0, 10))
+        self.chk_chuanwen.pack(side="left", padx=(0, 6))
 
         row_cnt = tk.Frame(frm_cfg, bg="#FFFFFF")
         row_cnt.pack(fill="x", pady=(0, 6))
-        ttk.Label(row_cnt, text="刷取次数：").pack(side="left")
+        ttk.Label(row_cnt, text="每项次数：").pack(side="left")
         self.var_count = tk.StringVar(value=str(self.cfg.target_count))
         self.spn_count = ttk.Spinbox(row_cnt, from_=0, to=9999, textvariable=self.var_count, width=7)
         self.spn_count.pack(side="left", padx=(4, 6))
-        ttk.Label(row_cnt, text="(0=不限)", style="Muted.TLabel").pack(side="left", padx=(0, 8))
+        ttk.Label(row_cnt, text="(0=刷完)", style="Muted.TLabel").pack(side="left", padx=(0, 8))
 
-        for label, val in [("10次", 10), ("50次", 50), ("100次", 100), ("不限", 0)]:
+        for label, val in [("5次", 5), ("20次", 20), ("50次", 50), ("刷完(0)", 0)]:
             ttk.Button(
                 row_cnt,
                 text=label,
-                width=5,
+                width=6,
                 command=lambda v=val: self.var_count.set(str(v)),
             ).pack(side="left", padx=2)
 
@@ -135,9 +152,21 @@ class AppWindow:
         self.var_beep = tk.BooleanVar(value=self.cfg.beep_on_stop)
         ttk.Checkbutton(row_spd, text="结束提示音", variable=self.var_beep).pack(side="left")
 
+        # Highlighted Auto-Refill toggle box
+        refill_box = tk.Frame(frm_cfg, bg="#FFF7ED", highlightbackground="#FED7AA", highlightthickness=1, padx=8, pady=5)
+        refill_box.pack(fill="x", pady=(2, 6))
+        self.var_auto_refill = tk.BooleanVar(value=self.cfg.auto_refill)
+        self.chk_refill = ttk.Checkbutton(
+            refill_box,
+            text="自动补充次数（吃鸢食）— 严格仅消耗道具，三重防误花白金币保护",
+            variable=self.var_auto_refill,
+            style="Refill.TCheckbutton",
+        )
+        self.chk_refill.pack(anchor="w")
+
         ttk.Label(
             frm_cfg,
-            text="固定策略：决策选第1项 · 物资直接提交 · 出战直接扫荡 · 未知弹窗自动停不盲点",
+            text="支持停在【鸢报总界面】一键依次连刷，或直接停在单个栏目里直刷；突发/传闻自动启用快速调查。",
             style="Muted.TLabel",
         ).pack(anchor="w")
 
@@ -220,9 +249,16 @@ class AppWindow:
         grid = tk.Frame(frm_stat, bg="#FFFFFF")
         grid.pack(fill="x")
         self.stat_labels = {}
-        for idx, (key, title) in enumerate([("completed", "总完成"), ("decision", "决策"), ("supply", "物资"), ("battle", "扫荡")]):
-            box = tk.Frame(grid, bg="#F8F9FC", highlightbackground="#E5E7EB", highlightthickness=1, padx=8, pady=6)
-            box.grid(row=0, column=idx, sticky="nsew", padx=3)
+        stat_defs = [
+            ("completed", "总完成"),
+            ("daiban", "待办公务"),
+            ("tufa", "突发情况"),
+            ("chuanwen", "他的传闻"),
+            ("refills", "吃鸢食"),
+        ]
+        for idx, (key, title) in enumerate(stat_defs):
+            box = tk.Frame(grid, bg="#F8F9FC", highlightbackground="#E5E7EB", highlightthickness=1, padx=6, pady=6)
+            box.grid(row=0, column=idx, sticky="nsew", padx=2)
             grid.columnconfigure(idx, weight=1)
             lbl_num = ttk.Label(box, text="0", style="StatNum.TLabel")
             lbl_num.pack()
@@ -235,7 +271,7 @@ class AppWindow:
 
         self.txt_log = scrolledtext.ScrolledText(
             frm_log,
-            height=10,
+            height=9,
             font=("Consolas", 9),
             bg="#0F172A",
             fg="#E2E8F0",
@@ -258,7 +294,6 @@ class AppWindow:
     def _append_log(self, text: str) -> None:
         self.txt_log.configure(state="normal")
         self.txt_log.insert("end", text + "\n")
-        # Keep log bounded to last 500 lines
         line_count = int(self.txt_log.index("end-1c").split(".")[0])
         if line_count > 500:
             self.txt_log.delete("1.0", f"{line_count - 500}.0")
@@ -276,11 +311,19 @@ class AppWindow:
             if cnt < 0:
                 raise ValueError
         except ValueError:
-            messagebox.showwarning("参数错误", "刷取次数请输入 >= 0 的整数（0 表示不限）。")
+            messagebox.showwarning("参数错误", "每项次数请输入 >= 0 的整数（0 表示刷到耗尽）。")
+            return None
+
+        if not (self.var_daiban.get() or self.var_tufa.get() or self.var_chuanwen.get()):
+            messagebox.showwarning("未选择栏目", "请至少勾选一个要刷取的鸢报栏目。")
             return None
 
         self.cfg.adb_path = self.var_adb_path.get().strip()
         self.cfg.device_serial = self.var_serial.get().strip() or "127.0.0.1:16384"
+        self.cfg.enable_daiban = bool(self.var_daiban.get())
+        self.cfg.enable_tufa = bool(self.var_tufa.get())
+        self.cfg.enable_chuanwen = bool(self.var_chuanwen.get())
+        self.cfg.auto_refill = bool(self.var_auto_refill.get())
         self.cfg.target_count = cnt
         spd_key = LABEL_TO_SPEED.get(self.var_speed.get(), "标准")
         self.cfg.apply_speed_preset(spd_key)
@@ -371,21 +414,30 @@ class AppWindow:
             self.lbl_state.configure(text="正在停止...", bg="#FEF3C7", fg="#92400E")
 
     def _set_running_ui(self, running: bool) -> None:
-        self.btn_start.configure(state="disabled" if running else "normal", bg="#93C5FD" if running else "#2563EB")
+        state_norm = "disabled" if running else "normal"
+        self.btn_start.configure(state=state_norm, bg="#93C5FD" if running else "#2563EB")
         self.btn_pause.configure(state="normal" if running else "disabled", text="⏸  暂停")
         self.btn_stop.configure(state="normal" if running else "disabled")
-        self.cmb_serial.configure(state="disabled" if running else "normal")
-        self.ent_adb.configure(state="disabled" if running else "normal")
-        self.btn_browse_adb.configure(state="disabled" if running else "normal")
-        self.spn_count.configure(state="disabled" if running else "normal")
+        for widget in (
+            self.cmb_serial,
+            self.ent_adb,
+            self.btn_browse_adb,
+            self.spn_count,
+            self.btn_detect,
+            self.chk_daiban,
+            self.chk_tufa,
+            self.chk_chuanwen,
+            self.chk_refill,
+        ):
+            widget.configure(state=state_norm)
         self.cmb_speed.configure(state="disabled" if running else "readonly")
-        self.btn_detect.configure(state="disabled" if running else "normal")
 
     def _update_stats_ui(self, st: RunStats) -> None:
         self.stat_labels["completed"].configure(text=str(st.completed))
-        self.stat_labels["decision"].configure(text=str(st.decision))
-        self.stat_labels["supply"].configure(text=str(st.supply))
-        self.stat_labels["battle"].configure(text=str(st.battle))
+        self.stat_labels["daiban"].configure(text=str(st.daiban))
+        self.stat_labels["tufa"].configure(text=str(st.tufa))
+        self.stat_labels["chuanwen"].configure(text=str(st.chuanwen))
+        self.stat_labels["refills"].configure(text=str(st.refills))
         elapsed = st.elapsed
         mm, ss = divmod(int(elapsed), 60)
         rate = f"{(st.completed / elapsed) * 60:.1f}" if elapsed >= 3 and st.completed > 0 else "--"
@@ -410,9 +462,11 @@ class AppWindow:
                 bg, fg = "#DBEAFE", "#1E40AF"
                 if "停" in text:
                     bg, fg = "#F1F5F9", "#475569"
-                elif "未知" in text or "等待" in text:
+                elif "未知" in text or "等待" in text or "拦截" in text or "耗尽" in text:
                     bg, fg = "#FEF3C7", "#92400E"
-                elif "奖励" in text:
+                elif "吃鸢食" in text:
+                    bg, fg = "#FFEDD5", "#9A3412"
+                elif "奖励" in text or "领奖" in text:
                     bg, fg = "#DCFCE7", "#166534"
                 self.lbl_state.configure(text=text, bg=bg, fg=fg)
             elif kind == "stats":
@@ -439,6 +493,10 @@ class AppWindow:
         try:
             self.cfg.adb_path = self.var_adb_path.get().strip()
             self.cfg.device_serial = self.var_serial.get().strip() or self.cfg.device_serial
+            self.cfg.enable_daiban = bool(self.var_daiban.get())
+            self.cfg.enable_tufa = bool(self.var_tufa.get())
+            self.cfg.enable_chuanwen = bool(self.var_chuanwen.get())
+            self.cfg.auto_refill = bool(self.var_auto_refill.get())
             self.cfg.always_on_top = bool(self.var_topmost.get())
             self.cfg.beep_on_stop = bool(self.var_beep.get())
             self.cfg.save()
